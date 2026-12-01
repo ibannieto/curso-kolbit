@@ -74,8 +74,9 @@ La definición vive en `belters-apps` (no en este repositorio):
 
 ### Retirar la presentación
 
-Se quita `curso-kolbit` de `apps/kustomization.yaml` en `belters-apps`, se hace
-commit y push, y Flux borra los recursos (con `prune`).
+Se quita la entrada `curso-kolbit` de `clusters/belters/apps.yaml` en
+`belters-apps` (su Kustomization de Flux), se hace commit y push, y Flux borra
+los recursos (con `prune`).
 
 ## 3. Clúster local con kind (lab 18)
 

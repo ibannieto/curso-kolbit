@@ -169,7 +169,7 @@ deploy: push ## Publica la imagen; Flux la despliega solo (NOW=1 para no esperar
 	@if [ -n "$(NOW)" ]; then \
 	  flux reconcile image repository curso-kolbit -n flux-system && \
 	  flux reconcile image update belters-apps -n flux-system && \
-	  flux reconcile kustomization apps -n flux-system --with-source; \
+	  flux reconcile kustomization curso-kolbit -n flux-system --with-source; \
 	else \
 	  echo "Flux la desplegará en unos minutos: commit 'Deploy new application images' en belters-apps."; \
 	fi
