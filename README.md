@@ -50,7 +50,7 @@ docs/              Planificación, convenciones, versiones, desarrollo, desplieg
 | Comprobar la calidad | `make lint` | [docs/desarrollo.md](docs/desarrollo.md) |
 | Pipeline local completo | `make ci` | [docs/ci.md](docs/ci.md) |
 | Publicar la imagen en GHCR | `make login` y luego `make push` | [docs/despliegue.md](docs/despliegue.md) |
-| Desplegar (GitOps en `belters-apps`) | `make deploy PUSH=1` | [docs/despliegue.md](docs/despliegue.md) |
+| Desplegar (Flux despliega cada imagen `main-*` publicada) | `make deploy` | [docs/despliegue.md](docs/despliegue.md) |
 | Generar el PDF | `make pdf` | [docs/pdf.md](docs/pdf.md) |
 
 La imagen se **construye y se publica desde el equipo local** con podman, no

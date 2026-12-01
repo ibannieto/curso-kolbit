@@ -7,7 +7,8 @@ clúster `belters` desde el repositorio
 **<https://curso.malaleche.xyz>** mediante Gateway API.
 
 > Un `kubectl apply` directo **no sirve**: Flux lo revierte en la siguiente
-> reconciliación. Desplegar es cambiar el digest de la imagen en `belters-apps`.
+> reconciliación. Desplegar es **publicar una imagen nueva**: la automatización
+> de imágenes de Flux la detecta y la fija en `belters-apps`.
 
 ## 1. Publicar la imagen en GHCR (desde el equipo local)
 
@@ -19,36 +20,37 @@ minutos de GitHub Actions están agotados.
 gh auth refresh -h github.com -s write:packages
 
 make login            # gh auth token | podman login ghcr.io (repetir si el push da 403)
-make image            # ghcr.io/ibannieto/curso-kolbit:<commit> y :latest
+make image            # ghcr.io/ibannieto/curso-kolbit:<commit>, :main-<commit>-<fecha> y :latest
 make push             # se niega si hay cambios sin commitear (FORCE=1 para forzarlo)
 ```
 
 - **Paquete:** `ghcr.io/ibannieto/curso-kolbit`. Es privado y está vinculado al
   repositorio por la etiqueta OCI `org.opencontainers.image.source`.
-- **Tags:** el commit corto (inmutable) y `latest`, solo como referencia. En
-  el clúster se fija `tag@sha256:digest`.
+- **Tags:** `main-<commit>-<fecha del commit en segundos>` es la que despliega
+  Flux (ordenable). El commit corto y `latest` quedan como referencia. En el
+  clúster se fija `tag@sha256:digest`.
 - **Plataforma:** `linux/amd64`, porque los nodos de Hetzner son x86_64.
 
-## 2. Desplegar (GitOps)
+## 2. Desplegar (GitOps, automático)
 
 ```bash
-make deploy           # commit "Deploy curso-kolbit <commit>" en ../belters-apps (sin push)
-make deploy PUSH=1    # además: push, flux reconcile y espera al rollout
+make deploy           # = make push; Flux lo despliega en unos minutos
+make deploy NOW=1     # además fuerza el escaneo y la reconciliación (flux CLI)
 make version          # compara el commit local con https://curso.malaleche.xyz/version.json
 ```
 
-`make deploy` ejecuta `scripts/gitops-deploy.sh`, que:
+En `belters-apps`, la automatización de imágenes de Flux:
 
-1. Comprueba que el clon de `belters-apps` (`BELTERS_APPS`, por defecto
-   `../belters-apps`) está en `main`, sin cambios, y lo actualiza con
-   `git pull --ff-only`.
-2. Obtiene con `skopeo` el digest de `IMAGE:TAG`. Si la imagen no está en el
-   registro, se detiene.
-3. Sustituye la línea `image:` del manifiesto por `IMAGE:TAG@sha256:…` y hace
-   commit siguiendo las convenciones del repositorio. Sus hooks de pre-commit se
-   ejecutan, incluido `no-ai-attribution`.
-4. Sin `PUSH=1`, se detiene e indica el comando para publicarlo, porque es el
-   repositorio GitOps de producción.
+1. `ImageRepository` `flux-system/curso-kolbit` escanea las etiquetas de
+   `ghcr.io/ibannieto/curso-kolbit` cada 5 minutos.
+2. `ImagePolicy` `flux-system/curso-kolbit` elige la etiqueta
+   `main-<commit>-<fecha>` más reciente (por fecha del commit) y su digest.
+3. `ImageUpdateAutomation` `flux-system/belters-apps` reescribe la línea
+   `image:` marcada de `apps/curso-kolbit/curso-kolbit.yaml` y hace push a
+   `main` ("Deploy new application images"). Flux lo aplica y Telegram avisa.
+
+Solo se despliegan las etiquetas `main-*`: una imagen compilada desde otra
+rama (`<rama>-<commit>-<fecha>`) se publica pero no se despliega.
 
 Comprobaciones:
 

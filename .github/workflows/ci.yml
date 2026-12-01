@@ -62,12 +62,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
+      # Same sortable tag as `make push` (<branch>-<short sha>-<commit time>):
+      # it is what Flux's ImagePolicy in belters-apps deploys.
+      - name: Flux tag
+        id: flux
+        run: echo "tag=${GITHUB_REF_NAME//\//-}-$(git rev-parse --short HEAD)-$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - name: Build
         uses: docker/build-push-action@v7
         with:
           context: .
           load: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ steps.flux.outputs.tag }}
           build-args: |
             VERSION=${{ github.sha }}
             GIT_SHA=${{ github.sha }}
@@ -83,6 +90,7 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push ${{ env.IMAGE }}:${{ github.sha }}
+          docker push ${{ env.IMAGE }}:${{ steps.flux.outputs.tag }}
 
   pdf:
     needs: build

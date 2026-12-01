@@ -18,6 +18,13 @@ PLATFORM     ?= linux/amd64
 GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo nogit)
 DIRTY        := $(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 TAG          ?= $(GIT_SHA)$(DIRTY)
+# Etiqueta ordenable que despliega Flux (ImagePolicy curso-kolbit en
+# belters-apps): <rama>-<commit corto>-<fecha del commit en segundos>. La
+# fecha es la del commit, no la de la compilación: recompilar el mismo commit
+# da la misma etiqueta.
+BRANCH       := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/' '-')
+COMMIT_TS    := $(shell git log -1 --format=%ct 2>/dev/null)
+FLUX_TAG     ?= $(BRANCH)-$(GIT_SHA)-$(COMMIT_TS)
 CREATED      := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 NETWORK      ?= kolbit
@@ -28,8 +35,6 @@ URL          ?= http://localhost:$(PORT)
 K8S_NS       ?= curso-kolbit
 KUBECTL      ?= kubectl
 PUBLIC_URL   ?= https://curso.malaleche.xyz
-# Clon local del repositorio GitOps del clúster (Flux gestiona la app desde ahí)
-BELTERS_APPS ?= $(CURDIR)/../belters-apps
 
 DECKTAPE_IMAGE ?= ghcr.io/astefanutti/decktape:3.17.0
 PDF          ?= output/curso-kolbit.pdf
@@ -108,11 +113,11 @@ secrets-scan: ## Busca secretos con gitleaks (si está instalado)
 ##@ Contenedor
 
 .PHONY: image
-image: ## Construye la imagen (IMAGE:TAG, TAG = commit corto)
+image: ## Construye la imagen (IMAGE:TAG, IMAGE:FLUX_TAG y :latest)
 	$(ENGINE) build $(if $(filter podman,$(ENGINE)),--format docker) \
 	  --platform $(PLATFORM) \
 	  --build-arg VERSION=$(TAG) --build-arg GIT_SHA=$(GIT_SHA) --build-arg CREATED=$(CREATED) \
-	  -t $(IMAGE):$(TAG) -t $(IMAGE):latest -t localhost/curso-kolbit:dev .
+	  -t $(IMAGE):$(TAG) -t $(IMAGE):$(FLUX_TAG) -t $(IMAGE):latest -t localhost/curso-kolbit:dev .
 
 .PHONY: run
 run: ## Arranca la presentación en http://localhost:8080
@@ -147,11 +152,12 @@ login: ## Login en GHCR con el token de gh (requiere scope write:packages)
 	gh auth token | $(ENGINE) login $(REGISTRY) -u $(GH_USER) --password-stdin
 
 .PHONY: push
-push: ## Sube IMAGE:TAG y :latest a GHCR (desde este equipo, no desde CI)
+push: ## Sube IMAGE:TAG, IMAGE:FLUX_TAG y :latest a GHCR (desde este equipo, no desde CI)
 	@if [ -n "$(DIRTY)" ] && [ -z "$(FORCE)" ]; then echo "✖ Hay cambios sin commitear (TAG=$(TAG)). Haz commit o usa FORCE=1"; exit 1; fi
 	$(ENGINE) push $(IMAGE):$(TAG)
+	$(ENGINE) push $(IMAGE):$(FLUX_TAG)
 	$(ENGINE) push $(IMAGE):latest
-	@echo "✔ Publicada $(IMAGE):$(TAG)"
+	@echo "✔ Publicada $(IMAGE):$(FLUX_TAG)"
 
 .PHONY: release
 release: ci push ## ci + push
@@ -159,9 +165,14 @@ release: ci push ## ci + push
 ##@ Kubernetes
 
 .PHONY: deploy
-deploy: ## Despliega IMAGE:TAG vía GitOps: digest en belters-apps (PUSH=1 para publicarlo)
-	@if [ -n "$(DIRTY)" ] && [ -z "$(FORCE)" ]; then echo "✖ Hay cambios sin commitear: el tag $(TAG) no existe en el registro. Haz commit + make image push, o usa FORCE=1"; exit 1; fi
-	BELTERS_APPS=$(BELTERS_APPS) PUSH=$(PUSH) ./scripts/gitops-deploy.sh $(IMAGE) $(TAG)
+deploy: push ## Publica la imagen; Flux la despliega solo (NOW=1 para no esperar al escaneo)
+	@if [ -n "$(NOW)" ]; then \
+	  flux reconcile image repository curso-kolbit -n flux-system && \
+	  flux reconcile image update belters-apps -n flux-system && \
+	  flux reconcile kustomization apps -n flux-system --with-source; \
+	else \
+	  echo "Flux la desplegará en unos minutos: commit 'Deploy new application images' en belters-apps."; \
+	fi
 
 .PHONY: version
 version: ## Compara el commit local con la versión publicada en PUBLIC_URL
